@@ -3,6 +3,7 @@ const http=require('http'),fs=require('fs'),path=require('path');
 const PORT=process.env.PORT||8399,HOST=process.env.HOST||'127.0.0.1',PASS=process.env.CITY_PASSWORD||'';
 const MIME={'.html':'text/html','.js':'text/javascript','.css':'text/css','.png':'image/png'};
 const cache={};
+const PUBLIC_FILES=new Set(['index.html','engine.js','city.js']); // only these are served, so private.pem, license.key and server.js are never downloadable
 function body(req){return new Promise(r=>{let d='';req.on('data',c=>{d+=c;if(d.length>1e6)req.destroy()});req.on('end',()=>r(d))})}
 async function model(provider,key){const k=provider+key.slice(-6);if(cache[k]&&Date.now()-cache[k].t<6e5)return cache[k].m;let m;
  if(provider==='gemini'){const j=await(await fetch('https://generativelanguage.googleapis.com/v1beta/models?key='+key)).json();
@@ -27,7 +28,9 @@ http.createServer(async(req,res)=>{try{
   const r=await fetch('https://'+host+tail,{method:req.method,headers:{'APCA-API-KEY-ID':req.headers['x-key']||'','APCA-API-SECRET-KEY':req.headers['x-secret']||'','Content-Type':'application/json'},body:req.method==='POST'?await body(req):undefined});
   res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())}
  if(req.url.startsWith('/api/mt5/')){const r=await fetch('http://127.0.0.1:8500'+req.url.slice(8),{method:req.method,headers:{'Content-Type':'application/json'},body:req.method==='POST'?await body(req):undefined});res.writeHead(r.status,{'Content-Type':'application/json'});return res.end(await r.text())}
- let f=path.join(__dirname,req.url==='/'?'index.html':decodeURIComponent(req.url.split('?')[0]));
- if(!f.startsWith(__dirname)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){res.writeHead(404);return res.end('Not found')}
+ const rel=req.url==='/'?'index.html':decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/,'');
+ if(!PUBLIC_FILES.has(rel)){res.writeHead(404);return res.end('Not found')}
+ let f=path.join(__dirname,rel);
+ if(!fs.existsSync(f)||fs.statSync(f).isDirectory()){res.writeHead(404);return res.end('Not found')}
  res.writeHead(200,{'Content-Type':MIME[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(res)
 }catch(e){res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({error:e.message,text:''}))}}).listen(PORT,HOST,()=>console.log(`Trading City: http://${HOST}:${PORT}`+(PASS?' (password protected)':'')));
